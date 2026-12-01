@@ -1185,7 +1185,8 @@ class OwtRunConfig:
             if marker in prefix:
                 before, after = prefix.split(marker, 1)
                 prefix = f"{before.rstrip('_')}_{after}" if before.strip("_") else after
-            return f"{self.run_start_label}_{runner_tag}_{host}_{prefix}___{geometry_fragment}"
+            artifact_prefix = json.loads(os.environ["THOG2_RUNNER_METADATA"]).get("artifact_prefix")
+            return f"{artifact_prefix or (self.run_start_label + '_' + runner_tag)}_{host}_{prefix}___{geometry_fragment}"
         # body = f"{host}_{self.experiment_prefix}_{geometry_fragment}"                                                                                    # <<< THOG preserved one-space descriptor separator
         body = f"{host}_{self.experiment_prefix}___{geometry_fragment}"                                                                                    # <<< THOG three descriptor spaces after RUN_NAME
         return f"{self.run_start_label}_{body}" if self.run_start_label else body                                                                          # <<< THOG descriptor v2 places host immediately after timestamp when present
