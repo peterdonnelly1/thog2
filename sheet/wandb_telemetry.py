@@ -45,6 +45,7 @@ _NORMAL_WANDB_SCALARS = frozenset((
     "gpu/memory_allocated_gb",
     "gpu/memory_reserved_gb",
     "gpu/max_memory_allocated_gb",
+    "gpu/peak_device_used_gib",
 ))
 # ^^^ THOG
 
@@ -505,6 +506,7 @@ class _CudaSampler:
     def __init__(self, device: str, interval: int = 10) -> None:
         self.device = device
         self.interval = interval
+        self.device_peak_gib = 0.0
         self.last_step: Optional[int] = None
 
     def _device_index(self) -> Optional[int]:
@@ -530,7 +532,10 @@ class _CudaSampler:
         if device_index is None:
             return {}
         try:
+            free_bytes, total_bytes = torch.cuda.mem_get_info(device_index)
+            self.device_peak_gib = max(self.device_peak_gib, (total_bytes-free_bytes) / _BYTES_PER_GIB)
             return {
+                "gpu/peak_device_used_gib": self.device_peak_gib,
                 "gpu/memory_allocated_gb": (
                     torch.cuda.memory_allocated(device_index) / _BYTES_PER_GIB
                 ),

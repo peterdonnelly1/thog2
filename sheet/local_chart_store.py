@@ -428,6 +428,10 @@ class LocalChartStore:
             value for value in (allocated, sampled_peak, existing) if value is not None
         )
         values = []
+        device_peak = _safe_runtime_metric(metrics.get("gpu/peak_device_used_gib"))
+        if device_peak is not None:
+            device_peak = max(device_peak, self.metadata_value("gpu_peak_device_used_gib") or 0)
+            values.append(("gpu_peak_device_used_gib", f"{device_peak:.12g}"))
         if allocated is not None:
             values.append(("gpu_memory_allocated_gb", f"{allocated:.12g}"))
         if reserved is not None:
@@ -890,8 +894,8 @@ class LocalChartReader:
             # ^^^ THOG
             # vvv THOG surface cheap process-specific GPU resource summaries directly in the Runs catalogue
             resource_rows = connection.execute(
-                "SELECT key, value FROM metadata WHERE key IN (?, ?)",
-                ("gpu_index", "gpu_peak_memory_allocated_gb"),
+                "SELECT key, value FROM metadata WHERE key IN (?, ?, ?)",
+                ("gpu_index", "gpu_peak_memory_allocated_gb", "gpu_peak_device_used_gib"),
             ).fetchall()
             resource_metadata = {
                 str(row["key"]): str(row["value"])
@@ -934,6 +938,7 @@ class LocalChartReader:
                 if _safe_runtime_metric(resource_metadata.get("gpu_index")) is not None
                 else configuration.get("gpu_index")
             ),
+            "gpu_peak_device_used_gib": _safe_runtime_metric(resource_metadata.get("gpu_peak_device_used_gib")),
             "gpu_peak_memory_allocated_gb": _safe_runtime_metric(
                 resource_metadata.get("gpu_peak_memory_allocated_gb")
             ),
