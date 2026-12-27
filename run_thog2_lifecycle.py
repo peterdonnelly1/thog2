@@ -1754,6 +1754,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             dataset=dataset,
             result_path=session_result_path,
         )
+        if result.get("paused"):
+            telemetry_final_state = "stopped"
+            telemetry_exit_code = 0
+            return 0
         result["artifact"] = {
             "name": str(lifecycle["artifact_name"]),
             "descriptor": lifecycle.get("artifact_descriptor"),

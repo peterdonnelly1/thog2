@@ -68,7 +68,8 @@ def test_phase_boundaries():
     assert restart_cosine_learning_rate(completed_updates=30,**arguments)==.00001
 
 
-def test_managed_fresh_continue_fork_and_target_finalisation(tmp_path,monkeypatch):
+@pytest.mark.parametrize("pause", [False, True])
+def test_managed_fresh_continue_fork_and_target_finalisation(tmp_path,monkeypatch,pause):
     from tests.test_resume_and_fork_cpu_integration import _write_tiny_dataset
     from run_thog2_owt import main
     import run_thog2_lifecycle as lifecycle
@@ -87,7 +88,26 @@ def test_managed_fresh_continue_fork_and_target_finalisation(tmp_path,monkeypatc
         '--block-size','8','--n-layer','1','--n-head','1','--n-embd','8','--warmup-iters','0','--learning-rate','0.001',
         '--min-lr','0.0001','--residual-init-depth-source','true_layer_depth','--no-activation-checkpointing',
         '--eval-interval','1','--eval-iters','1','--checkpoint-interval','1']
-    assert main(arguments)==0
+    if pause:
+        path = tmp_path / "pause"
+        path.touch()
+        arguments[-1] = "0"
+        monkeypatch.setenv("INSTRA_PAUSE", str(path))
+        assert main(arguments) == 0
+        assert int((tmp_path / "pause.saved").read_text()) == 1
+        info = recovery.rpc(dict(protocol=1, operation="inspect", run_id=run_id,
+                                 parameters=metadata["parameters"], dtype="float32"))
+        assert not info["completed"]
+        checkpoint, = info["checkpoints"]
+        assert checkpoint["completed_steps"] == 1
+        monkeypatch.delenv("INSTRA_PAUSE")
+        metadata["attempt_id"] = uuid.uuid4().hex
+        monkeypatch.setenv("THOG2_RUNNER_METADATA", json.dumps(metadata))
+        assert recovery.execute(dict(protocol=1, action="resume", checkpoint=checkpoint, target=2,
+            run_id=run_id, attempt_id=metadata["attempt_id"], phase=None,
+            parameters=metadata["parameters"], operation_id=attempt_id)) == 0
+    else:
+        assert main(arguments)==0
     evidence=recovery.rpc({'protocol':1,'operation':'inspect','run_id':run_id,'parameters':metadata['parameters'],'dtype':'float32'})
     assert evidence['completed']
     descriptor=max(evidence['checkpoints'],key=lambda value:value['completed_steps']);before=Path(descriptor['path']).read_bytes()

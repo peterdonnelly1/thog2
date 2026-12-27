@@ -574,7 +574,10 @@ class Stage6Trainer(Stage4Trainer):
             # report_update = completed_updates == 1 or completed_updates == self.config.max_updates or completed_updates % self.config.log_interval == 0
             # vvv THOG count transitions force their ordinary optimizer row and consume sampled values without creating another line
             sampled_values = self._consume_plastic_depth_console_sampled_values()
-            report_update = _optimizer_progress_due(
+            pause_path = os.environ.get("INSTRA_PAUSE")
+            pausing = (pause_path and completed_updates < self.config.max_updates
+                       and self.distributed.world_size == 1 and os.path.isfile(pause_path))
+            report_update = pausing or _optimizer_progress_due(
                 completed_updates=completed_updates,
                 max_updates=self.config.max_updates,
                 log_interval=self.config.log_interval,
@@ -639,7 +642,12 @@ class Stage6Trainer(Stage4Trainer):
                     tokens_per_update=tokens_per_update,
                     session_consumed_tokens=current_session_consumed_tokens,
                 )
-            if self.config.checkpoint_interval > 0 and completed_updates % self.config.checkpoint_interval == 0:
+            if pausing:
+                from instra_recovery import pause_checkpoint
+                if pause_checkpoint(pause_path, completed_updates,
+                                    lambda: self.save_checkpoint(Path(self.config.out_dir) / "ckpt.pt")):
+                    return {"paused": True}
+            elif self.config.checkpoint_interval > 0 and completed_updates % self.config.checkpoint_interval == 0:
                 _, save_elapsed = self._timed(lambda: self.save_checkpoint(Path(self.config.out_dir) / "ckpt.pt"))
                 checkpoint_seconds += save_elapsed
 

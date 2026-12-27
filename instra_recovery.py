@@ -35,6 +35,29 @@ def _sha(path):
     return digest.hexdigest()
 
 
+
+def pause_checkpoint(request, step, save):
+    """A receipt acknowledges publication. Only the supervisor can confirm exit."""
+    path = Path(request)
+    os.environ["INSTRA_SAVING_PAUSE"] = str(step)
+    try:
+        save()
+        temporary = Path(request + ".tmp")
+        temporary.write_text(str(step))
+        os.replace(temporary, request + ".saved")
+        return True
+    except (OSError, RuntimeError, ValueError) as error:
+        print(f"Pause checkpoint failed at {step}: {error}", flush=True)
+        try:
+            Path(request + ".error").write_text(str(error)[:500] or type(error).__name__)
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return False
+    finally:
+        os.environ.pop("INSTRA_SAVING_PAUSE", None)
+
+
 def _identity():
     metadata = json.loads(os.environ.get('THOG2_RUNNER_METADATA', '{}'))
     context = json.loads(os.environ.get('INSTRA_RECOVERY_CONTEXT') or '{}')

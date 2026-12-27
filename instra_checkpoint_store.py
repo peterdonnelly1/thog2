@@ -192,6 +192,20 @@ class CheckpointStore:
                 signatures.append([member['path'],stat.st_dev,stat.st_ino,stat.st_size,stat.st_mtime_ns,stat.st_ctime_ns])
             self.put(db,'validation',bundle_id,{'fingerprint':record['fingerprint'],'at':management_now(),'signatures':signatures})
             self.put(db, 'lineage', 'active', {'attempt_id':descriptor['attempt_id'], 'context':context})
+            # Commit the pause pin in the same transaction as the bundle.
+            # Retention may run as soon as the publisher releases its file lock.
+            if os.environ.get('INSTRA_SAVING_PAUSE') == str(descriptor['completed_steps']):
+                owner = uuid.UUID(descriptor['attempt_id']).hex
+                self.put(db, 'pin', owner, dict(owner=owner, bundle_id=bundle_id,
+                         fingerprint=record['fingerprint'], reason='training_pause',
+                         status='submitted', acquired_at=management_now()))
+            source = context.get('checkpoint') or {}
+            if (context.get('action') == 'resume' and source.get('run_id') == self.run_id
+                    and descriptor['completed_steps'] > source.get('completed_steps', descriptor['completed_steps'])):
+                owner = context.get('operation_id')
+                previous = self.get(db, 'pin', owner) if owner else None
+                if previous and previous['bundle_id'] == source['bundle_id'] and previous['reason'] == 'training_pause':
+                    db.execute('DELETE FROM records WHERE run=? AND kind=? AND key=?', (self.run_id, 'pin', owner))
 
     @staticmethod
     def hash_file(path):
